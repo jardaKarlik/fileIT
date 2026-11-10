@@ -8,7 +8,6 @@ import './Dashboard.css';
 const TIMELINE_YEARS = 12;
 
 type OcrState = 'unknown' | 'installed' | 'unavailable';
-type OcrRunState = 'idle' | 'running' | 'done' | 'error' | 'unavailable';
 
 type TimelineData = {
   years: string[];
@@ -75,9 +74,6 @@ export function Dashboard() {
   // ── OCR status — read-only, no OCR ever runs on its own ──────────────────
   const [ocrState, setOcrState] = useState<OcrState>('unknown');
   const [ocrCached, setOcrCached] = useState(0);
-  const [ocrRun, setOcrRun] = useState<OcrRunState>('idle');
-  const [ocrProgress, setOcrProgress] = useState<{ done: number; total: number } | null>(null);
-  const [ocrMsg, setOcrMsg] = useState('');
 
   const totalFiles = scanResult?.total_files ?? 0;
   const totalGB   = ((scanResult?.total_size_bytes ?? 0) / 1e9).toFixed(1).replace('.', ',');
@@ -102,12 +98,6 @@ export function Dashboard() {
   const topCustomers = getTopCustomers(scanResult?.files ?? []);
   const maxCustCount = topCustomers.length > 0 ? topCustomers[0][1] : 1;
 
-  // Files that could plausibly need OCR: images and PDFs. We only ever send
-  // these, never anything else — the sidecar would reject the rest anyway.
-  const ocrCandidates = (scanResult?.files ?? []).filter(
-    f => f.category === 'image' || f.category === 'pdf'
-  );
-
   // Probe the sidecar once on mount. A failed probe is a normal "not installed"
   // outcome, not an error worth alarming the user about.
   useEffect(() => {
@@ -125,44 +115,6 @@ export function Dashboard() {
     })();
     return () => { cancelled = true; };
   }, []);
-
-  async function handleOcr() {
-    if (ocrRun === 'running') return;
-    if (ocrCandidates.length === 0) return;
-
-    setOcrRun('running');
-    setOcrProgress({ done: 0, total: ocrCandidates.length });
-    setOcrMsg('');
-
-    const unlisten = await api.onOcrProgress(p => {
-      setOcrProgress({ done: p.done, total: p.total });
-    });
-
-    try {
-      const result = await api.runOcr(ocrCandidates.map(f => f.record.path));
-      if (result.skipped_unavailable) {
-        setOcrRun('unavailable');
-        setOcrMsg('OCR není nainstalován');
-      } else {
-        setOcrRun('done');
-        const parts = [`Zpracováno ${result.processed}`];
-        if (result.from_cache > 0) parts.push(`${result.from_cache} z mezipaměti`);
-        if (result.failed > 0) parts.push(`${result.failed} selhalo`);
-        setOcrMsg(parts.join(' · '));
-      }
-      // Refresh the cached counter so the status row stays truthful.
-      const avail = await api.checkOcr();
-      setOcrCached(avail.cached_count);
-      setOcrState(avail.installed ? 'installed' : 'unavailable');
-    } catch (e) {
-      console.error('OCR run failed:', e);
-      setOcrRun('error');
-      setOcrMsg('OCR selhalo — zkuste to znovu');
-    } finally {
-      unlisten();
-      setOcrProgress(null);
-    }
-  }
 
   async function handleBackup() {
     if (backupState === 'loading') return;
@@ -264,7 +216,7 @@ export function Dashboard() {
         </div>
       </div>
 
-      {/* OCR status — read-only status plus one explicit action */}
+      {/* OCR status — read-only */}
       <div className="dash-ocr-row">
         <div className="ocr-status">
           <span className="ocr-label">OCR</span>
@@ -274,30 +226,6 @@ export function Dashboard() {
           <span className="ocr-cached" title="Výsledky v mezipaměti">
             {ocrCached} v mezipaměti
           </span>
-        </div>
-        <div className="ocr-action">
-          {ocrProgress && (
-            <span className="ocr-progress">
-              {ocrProgress.done}/{ocrProgress.total}
-            </span>
-          )}
-          <button
-            className="btn-ocr"
-            onClick={handleOcr}
-            disabled={ocrRun === 'running' || ocrState !== 'installed' || ocrCandidates.length === 0}
-            title={
-              ocrState !== 'installed'
-                ? 'OCR není nainstalován'
-                : ocrCandidates.length === 0
-                  ? 'Nejsou žádné soubory vhodné pro OCR'
-                  : 'Spustit OCR nad skenovanými soubory'
-            }
-          >
-            {ocrRun === 'running'
-              ? (ocrProgress ? `OCR… ${ocrProgress.done}/${ocrProgress.total}` : 'OCR…')
-              : 'Spustit OCR'}
-          </button>
-          {ocrMsg && <span className={`ocr-msg ${ocrRun === 'error' || ocrRun === 'unavailable' ? 'bad' : ''}`}>{ocrMsg}</span>}
         </div>
       </div>
 

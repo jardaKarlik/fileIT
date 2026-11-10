@@ -10,8 +10,12 @@ mod cm_registry;
 mod cnb_registry;
 mod commands;
 mod metadata_reader;
+// Indra sidecar: parked, not on the classification path.
+#[allow(dead_code)]
 mod ocr;
+#[allow(dead_code)]
 mod ocr_store;
+pub mod pdf_ocr_helper;
 mod restructure;
 mod scan_manifest;
 mod scanner;
@@ -22,6 +26,13 @@ use std::sync::{Mutex, RwLock};
 use tauri::Manager;
 
 const CM_SEED_JSON: &str = include_str!("../resources/cm_registry_seed.json");
+
+/// Entry point for the out-of-process PDF OCR helper (`--pdf-ocr-helper`).
+/// Reads one request from stdin, writes one response to stdout, exits.
+/// Never returns, so callers must check for the flag before `run()`.
+pub fn run_pdf_ocr_helper() -> ! {
+    pdf_ocr_helper::run()
+}
 
 pub fn run() {
     // Load the institution dictionary — bundled as a resource

@@ -1,5 +1,11 @@
 # FileIT Changelog
 
+## [1.1.1] - 2026-11-10
+
+### Changed
+- Version bumped to 1.1.1 in `package.json`, `tauri.conf.json`, `Cargo.toml` and `Cargo.lock`.
+- The app version is shown in the corner label of every screen (Home, How it works, Restructure, Done). It is read from `package.json` at build time, so the label always matches the build.
+
 ## [1.1.0] - 2026-11-05
 
 ### ✨ Features

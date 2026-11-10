@@ -20,7 +20,7 @@ points it at pre-downloaded models.
 ## Branches
 
 - `master` — latest desktop release
-- `lee/awesome-curie-ek1wko` — v1.1.0 in progress (OCR on/off switch)
+- `lee/awesome-curie-ek1wko` — v1.1.1 in progress (OCR on/off switch)
 - `website-archive` — old copy of the marketing website that used to be
   merged into this repo. The live website (Lovable project) is
   `jardaKarlik/fileit-cz-98e2c06b`.

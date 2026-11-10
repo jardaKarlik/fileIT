@@ -194,7 +194,7 @@ export function Restructure() {
 
       {/* MAIN CONTENT */}
       <div className="rs-wrap">
-        <span className="corner-tr">FILEIT · V1.0 · USPOŘÁDÁNÍ</span>
+        <span className="corner-tr">{`FILEIT · V${__APP_VERSION__} · USPOŘÁDÁNÍ`}</span>
         <span className="corner-bl">N°05 · uspořádání</span>
 
         <div className="rs-eyebrow-row">

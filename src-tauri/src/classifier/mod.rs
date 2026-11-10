@@ -15,6 +15,7 @@ mod scorer;
 
 pub use extract_metadata::{extract_metadata, ExtractedMetadata};
 pub use extractor::extract_text;
+pub(crate) use extractor::pdf_windows_ocr;
 pub use ner::NerEngine;
 pub use scorer::score_classification;
 
@@ -50,14 +51,13 @@ impl Classifier {
 
     /// Classify with optional Stage 1 metadata hints.
     /// `hints = None` runs the original pipeline unchanged.
-    /// `ocr` carries the Indra sidecar context used to extract text from
-    /// PDFs and images; `None` degrades those categories to path-signal-only
-    /// classification.
+    /// `ocr_enabled` is the Home-screen OCR switch; when false, images are not
+    /// OCR'd and PDFs use their text layer only.
     pub async fn classify_with_hints(
         &self,
         record: FileRecord,
         hints: Option<ClassificationHints>,
-        ocr: Option<&OcrExtractContext>,
+        ocr_enabled: bool,
     ) -> ClassifiedFile {
         let ext = record.extension.as_str();
         let category = FileCategory::from_extension(ext);
@@ -82,59 +82,23 @@ impl Classifier {
         let filename_signals = self.ner.signals_from_filename(&record.name);
 
         // Stage 3 — content extraction (skipped when skip_extraction=true).
-        // PDFs and images go EXCLUSIVELY through the Indra sidecar (cache
-        // first, live run on miss) — pdf-extract and Windows OCR are gone.
+        // PDFs read their native text layer (pdf-extract) first, falling
+        // back to the out-of-process Windows OCR helper when it is sparse
+        // and OCR is enabled. Images go through Windows OCR directly.
         // Office/plaintext formats keep their native extractors.
         info!("Classifying: {:?} (skip_extraction={})", record.name, skip_extraction);
         let mut ocr_skipped = false;
         let (raw_text, ocr_used) = if skip_extraction {
             (String::new(), false)
         } else if matches!(category, FileCategory::DataBox | FileCategory::Archive) {
-            let (text, used, skipped) = extract_container(&record, &category, ocr).await;
+            let (text, used, skipped) = extract_container(&record, &category, ocr_enabled).await;
             ocr_skipped = skipped;
             (text, used)
-        } else if matches!(category, FileCategory::Pdf | FileCategory::Image) {
-            match ocr {
-                Some(ctx) => {
-                    let ctx = ctx.clone();
-                    let path = record.path.clone();
-                    let sha = record.sha256.clone().unwrap_or_default();
-                    match tokio::task::spawn_blocking(move || {
-                        crate::ocr::text_for_classification(
-                            &ctx.app_data_dir,
-                            &ctx.command,
-                            std::path::Path::new(&path),
-                            &sha,
-                            ctx.ocr_enabled,
-                        )
-                    })
-                    .await
-                    {
-                        Ok(Ok(t)) => {
-                            ocr_skipped = t.ocr_skipped;
-                            (t.text, t.is_scan)
-                        }
-                        Ok(Err(e)) => {
-                            warn!("Indra extraction failed for {:?}: {}", record.name, e);
-                            (String::new(), false)
-                        }
-                        Err(e) => {
-                            warn!("Indra extraction task failed for {:?}: {}", record.name, e);
-                            (String::new(), false)
-                        }
-                    }
-                }
-                None => {
-                    warn!(
-                        "Indra sidecar unavailable — classifying {:?} from path signals only",
-                        record.name
-                    );
-                    ocr_skipped = true;
-                    (String::new(), false)
-                }
-            }
         } else {
-            match extract_text(&record.path, &category).await {
+            if matches!(category, FileCategory::Image) && !ocr_enabled {
+                ocr_skipped = true;
+            }
+            match extract_text(&record.path, &category, ocr_enabled).await {
                 Ok(result) => result,
                 Err(e) => {
                     warn!("Text extraction failed for {:?}: {}", record.path, e);
@@ -257,19 +221,18 @@ impl Classifier {
     /// Classify without hints — preserves backward compatibility.
     #[allow(dead_code)]
     pub async fn classify(&self, record: FileRecord) -> ClassifiedFile {
-        self.classify_with_hints(record, None, None).await
+        self.classify_with_hints(record, None, false).await
     }
 }
 
 /// Text of a container file: a Datová schránka message (.zfo: envelope +
 /// attachments) or a ZIP archive (documents inside, within limits). Inner
 /// files are written to a temporary folder and read with the normal
-/// extractors; PDFs and images go through Indra like any other file (and
-/// its content-hash cache). Returns (text, ocr_used, ocr_skipped).
+/// extractors. Returns (text, ocr_used, ocr_skipped).
 async fn extract_container(
     record: &FileRecord,
     category: &FileCategory,
-    ocr: Option<&OcrExtractContext>,
+    ocr_enabled: bool,
 ) -> (String, bool, bool) {
     let path = record.path.clone();
     let is_zfo = *category == FileCategory::DataBox;
@@ -314,30 +277,17 @@ async fn extract_container(
         let cat = FileCategory::from_extension(&ext);
         let inner_text = match cat {
             FileCategory::DataBox | FileCategory::Archive | FileCategory::Other => continue, // no nesting
-            FileCategory::Pdf | FileCategory::Image => match ocr {
-                Some(ctx) => {
-                    let ctx = ctx.clone();
-                    let p = inner.clone();
-                    let sha = crate::scanner::compute_hash_for_manifest(&inner).unwrap_or_default();
-                    match tokio::task::spawn_blocking(move || {
-                        crate::ocr::text_for_classification(&ctx.app_data_dir, &ctx.command, &p, &sha, ctx.ocr_enabled)
-                    })
-                    .await
-                    {
-                        Ok(Ok(t)) => {
-                            ocr_used |= t.is_scan;
-                            ocr_skipped |= t.ocr_skipped;
-                            t.text
-                        }
-                        _ => String::new(),
-                    }
+            FileCategory::Image if !ocr_enabled => {
+                ocr_skipped = true;
+                String::new()
+            }
+            _ => match extract_text(&inner, &cat, ocr_enabled).await {
+                Ok((t, used)) => {
+                    ocr_used |= used;
+                    t
                 }
-                None => {
-                    ocr_skipped = true;
-                    String::new()
-                }
+                Err(_) => String::new(),
             },
-            _ => extract_text(&inner, &cat).await.map(|(t, _)| t).unwrap_or_default(),
         };
         if !inner_text.trim().is_empty() {
             text.push_str(&format!("\n--- {} ---\n", f.name));
@@ -346,15 +296,6 @@ async fn extract_container(
     }
     let _ = std::fs::remove_dir_all(&tmp);
     (extractor::truncate_for_classification(text), ocr_used, ocr_skipped)
-}
-
-/// Indra sidecar context for in-classification text extraction.
-#[derive(Debug, Clone)]
-pub struct OcrExtractContext {
-    pub app_data_dir: std::path::PathBuf,
-    pub command: String,
-    /// Home-screen OCR switch for this scan.
-    pub ocr_enabled: bool,
 }
 
 #[cfg(test)]

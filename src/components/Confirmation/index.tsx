@@ -67,7 +67,7 @@ export function Confirmation() {
 
   return (
     <div className="conf-wrap">
-      <span className="corner-tr">FILEIT · V1.0 · DONE</span>
+      <span className="corner-tr">{`FILEIT · V${__APP_VERSION__} · DONE`}</span>
       <span className="corner-bl">N°07 · potvrzení výsledku</span>
 
       <div className="conf-head-row">

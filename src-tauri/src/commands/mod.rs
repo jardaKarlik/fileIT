@@ -212,27 +212,7 @@ pub async fn start_scan(
     let mut seen_hashes: std::collections::HashMap<String, std::path::PathBuf> =
         std::collections::HashMap::new();
 
-    // Resolve the Indra sidecar once for the whole classification run —
-    // PDFs and images take their text exclusively from this pipeline.
     info!("OCR {} for this scan", if request.ocr_enabled { "enabled" } else { "disabled" });
-    let ocr_ctx = {
-        let availability = crate::ocr::check(&state.app_data_dir);
-        if availability.installed {
-            availability.command.map(|command| {
-                crate::classifier::OcrExtractContext {
-                    app_data_dir: state.app_data_dir.clone(),
-                    command,
-                    ocr_enabled: request.ocr_enabled,
-                }
-            })
-        } else {
-            warn!(
-                "OCR sidecar not available — PDF/image classification will be degraded: {}",
-                availability.message.unwrap_or_default()
-            );
-            None
-        }
-    };
 
     for (i, record) in records.into_iter().enumerate() {
         let _ = app.emit(
@@ -258,7 +238,7 @@ pub async fn start_scan(
                         || prev_cf.customer.is_some();
                     // Classified without OCR last time and OCR is on now —
                     // redo it once so the scanned content is read. (The OCR
-                    // itself still runs only once: see ocr::text_for_classification.)
+                    // itself still runs only once.)
                     let wants_ocr = request.ocr_enabled && prev_cf.ocr_skipped;
                     // Classified before metadata extraction existed: redo once
                     // (cheap — OCR results are cached) so IČO/IBAN/… get filled.
@@ -452,7 +432,7 @@ pub async fn start_scan(
         }
         let mut cf = state
             .classifier
-            .classify_with_hints(record, hints, ocr_ctx.as_ref())
+            .classify_with_hints(record, hints, request.ocr_enabled)
             .await;
 
         if let Some(ref hash) = sha {

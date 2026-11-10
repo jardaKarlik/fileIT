@@ -95,7 +95,7 @@ export function HowItWorks() {
   return (
     <div className="how-wrap">
       <button className="how-back" onClick={() => setScreen('home')}>← Zpět na domů</button>
-      <span className="corner-tr">FILEIT · V1.1 · HOW</span>
+      <span className="corner-tr">{`FILEIT · V${__APP_VERSION__} · HOW`}</span>
       <span className="corner-bl">N°06 · jak to funguje</span>
 
       <div className="how-eyebrow">Nápověda</div>
