@@ -1,6 +1,6 @@
 // src/components/Dashboard/index.tsx
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../../store';
 import { api } from '../../utils/tauriApi';
 import './Dashboard.css';
@@ -69,6 +69,7 @@ export function Dashboard() {
 
   const [backupState, setBackupState] = useState<'idle' | 'loading' | 'done' | 'error'>('idle');
   const [backupPath, setBackupPath] = useState<string>('');
+  const backupInFlightRef = useRef(false);
   const [exportState, setExportState] = useState<'idle' | 'loading' | 'done'>('idle');
 
   // ── OCR status — read-only, no OCR ever runs on its own ──────────────────
@@ -117,7 +118,8 @@ export function Dashboard() {
   }, []);
 
   async function handleBackup() {
-    if (backupState === 'loading') return;
+    if (backupInFlightRef.current || backupState === 'loading') return;
+    backupInFlightRef.current = true;
     setBackupState('loading');
     try {
       const zipPath = await api.createStandaloneBackup();
@@ -127,6 +129,8 @@ export function Dashboard() {
       console.error('Backup failed:', e);
       setBackupState('error');
       setTimeout(() => setBackupState('idle'), 4000);
+    } finally {
+      backupInFlightRef.current = false;
     }
   }
 

@@ -18,8 +18,9 @@ use crate::types::*;
 use anyhow::Result;
 use chrono::Utc;
 use log::{info, warn};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, RwLock};
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, State};
 
 /// Global session state — wrapped in Mutex for thread-safe access.
@@ -700,21 +701,142 @@ pub async fn run_restructure(
 
 /// Standalone backup — creates a JSON manifest of all currently classified files
 /// without restructuring anything. Called from Dashboard "Zálohovat".
+///
+/// `StandaloneBackupGate` rejects calls that arrive while a backup is running,
+/// and reuses the last manifest for calls that arrive within
+/// `STANDALONE_BACKUP_DEDUP_WINDOW` of it. Two invocations therefore cannot
+/// write two inventory files for one user action.
+const STANDALONE_BACKUP_DEDUP_WINDOW: Duration = Duration::from_secs(2);
+
+#[derive(Default)]
+struct StandaloneBackupGate {
+    in_flight: bool,
+    last: Option<(Instant, PathBuf)>,
+}
+
+enum BackupGateDecision {
+    Start,
+    InFlight,
+    Reuse(PathBuf),
+}
+
+impl StandaloneBackupGate {
+    fn begin(&mut self, now: Instant) -> BackupGateDecision {
+        if self.in_flight {
+            return BackupGateDecision::InFlight;
+        }
+        if let Some((finished_at, path)) = &self.last {
+            if now.duration_since(*finished_at) < STANDALONE_BACKUP_DEDUP_WINDOW {
+                return BackupGateDecision::Reuse(path.clone());
+            }
+        }
+        self.in_flight = true;
+        BackupGateDecision::Start
+    }
+
+    fn finish(&mut self, now: Instant, path: &Path) {
+        self.in_flight = false;
+        self.last = Some((now, path.to_path_buf()));
+    }
+
+    fn fail(&mut self) {
+        self.in_flight = false;
+    }
+}
+
+static STANDALONE_BACKUP_GATE: Mutex<StandaloneBackupGate> =
+    Mutex::new(StandaloneBackupGate { in_flight: false, last: None });
+
+fn begin_standalone_backup() -> Result<Option<PathBuf>, String> {
+    let mut gate = STANDALONE_BACKUP_GATE.lock().map_err(|e| e.to_string())?;
+    match gate.begin(Instant::now()) {
+        BackupGateDecision::Start => Ok(None),
+        BackupGateDecision::InFlight => Err("Záloha již probíhá.".to_string()),
+        BackupGateDecision::Reuse(path) => Ok(Some(path)),
+    }
+}
+
+fn finish_standalone_backup(path: &Path) {
+    if let Ok(mut gate) = STANDALONE_BACKUP_GATE.lock() {
+        gate.finish(Instant::now(), path);
+    }
+}
+
+fn fail_standalone_backup() {
+    if let Ok(mut gate) = STANDALONE_BACKUP_GATE.lock() {
+        gate.fail();
+    }
+}
+
 #[tauri::command]
 pub async fn create_standalone_backup(
     state: State<'_, AppState>,
 ) -> Result<String, String> {
+    if let Some(path) = begin_standalone_backup()? {
+        info!("[backup] Duplicate standalone backup suppressed: {:?}", path);
+        return Ok(path.to_string_lossy().to_string());
+    }
+
     let (classified_files, session_id) = {
-        let session = state.session.lock().map_err(|e| e.to_string())?;
+        let session = match state.session.lock() {
+            Ok(session) => session,
+            Err(e) => {
+                fail_standalone_backup();
+                return Err(e.to_string());
+            }
+        };
         if session.classified_files.is_empty() {
+            fail_standalone_backup();
             return Err("Nejsou žádné naskenované soubory. Spusťte nejprve skenování.".to_string());
         }
         (session.classified_files.clone(), session.id.clone())
     };
 
     match backup::create_standalone_manifest(&classified_files, &session_id, &state.app_data_dir) {
-        Ok(path) => Ok(path.to_string_lossy().to_string()),
-        Err(e) => Err(format!("Záloha selhala: {}", e)),
+        Ok(path) => {
+            finish_standalone_backup(&path);
+            Ok(path.to_string_lossy().to_string())
+        }
+        Err(e) => {
+            fail_standalone_backup();
+            Err(format!("Záloha selhala: {}", e))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backup_gate_blocks_concurrent_and_duplicate_runs() {
+        let mut gate = StandaloneBackupGate::default();
+        let now = Instant::now();
+        let path = PathBuf::from("inventory_2026-12-27_044100.json");
+
+        assert!(matches!(gate.begin(now), BackupGateDecision::Start));
+        assert!(matches!(gate.begin(now), BackupGateDecision::InFlight));
+
+        gate.finish(now, &path);
+        match gate.begin(now + Duration::from_millis(500)) {
+            BackupGateDecision::Reuse(reused) => assert_eq!(reused, path),
+            _ => panic!("a backup within the dedup window must be reused"),
+        }
+
+        assert!(matches!(
+            gate.begin(now + STANDALONE_BACKUP_DEDUP_WINDOW),
+            BackupGateDecision::Start
+        ));
+    }
+
+    #[test]
+    fn backup_gate_releases_after_failure() {
+        let mut gate = StandaloneBackupGate::default();
+        let now = Instant::now();
+
+        assert!(matches!(gate.begin(now), BackupGateDecision::Start));
+        gate.fail();
+        assert!(matches!(gate.begin(now), BackupGateDecision::Start));
     }
 }
 
