@@ -228,6 +228,14 @@ mod tests {
     }
 
     #[test]
+    fn lookup_by_ico_finds_a_known_registry_entry() {
+        let reg = CnbRegistry::new().expect("registry loads");
+        let inst = reg.lookup_by_ico("07513836").expect("ICO should be in the registry");
+        assert_eq!(inst.ico, "07513836");
+        assert!(!inst.name.is_empty());
+    }
+
+    #[test]
     fn detects_ico_in_filename() {
         let reg = CnbRegistry::new().expect("registry loads");
         let p = Path::new(r"C:\temp\smlouva_25672720_2026.pdf");

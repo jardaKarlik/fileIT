@@ -1,0 +1,118 @@
+/* src/components/Background/GradientAnimation.css
+   Port of Aceternity UI "Background Gradient Animation".
+   Keyframes, blob choreography and filter stack match the original component. */
+
+.bga {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  isolation: isolate;
+  background-image: linear-gradient(
+    40deg,
+    var(--gradient-background-start),
+    var(--gradient-background-end)
+  );
+}
+
+/* Hidden SVG holding the goo filter (decorative only) */
+.bga-filter {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+/* Blob layer — the goo filter + 40px blur is applied inline (per-instance id) */
+.bga-blobs {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.bga-blob {
+  position: absolute;
+  width: var(--bga-size);
+  height: var(--bga-size);
+  top: calc(50% - var(--bga-size) / 2);
+  left: calc(50% - var(--bga-size) / 2);
+  background-repeat: no-repeat;
+  mix-blend-mode: var(--blending-value);
+  will-change: transform;
+}
+
+.bga-blob.first {
+  background-image: radial-gradient(circle at center, rgb(var(--first-color)) 0, transparent 50%);
+  animation: moveVertical 30s ease infinite;
+}
+.bga-blob.second {
+  background-image: radial-gradient(circle at center, rgb(var(--second-color)) 0, transparent 50%);
+  transform-origin: calc(50% - 400px);
+  animation: moveInCircle 20s ease infinite reverse;
+}
+.bga-blob.third {
+  background-image: radial-gradient(circle at center, rgb(var(--third-color)) 0, transparent 50%);
+  transform-origin: calc(50% + 400px);
+  animation: moveInCircle 40s linear infinite;
+}
+.bga-blob.fourth {
+  background-image: radial-gradient(circle at center, rgb(var(--fourth-color)) 0, transparent 50%);
+  transform-origin: calc(50% - 200px);
+  animation: moveHorizontal 40s ease infinite;
+  opacity: 0.7;
+}
+.bga-blob.fifth {
+  background-image: radial-gradient(circle at center, rgb(var(--fifth-color)) 0, transparent 50%);
+  transform-origin: calc(50% - 800px) calc(50% + 800px);
+  animation: moveInCircle 20s ease infinite;
+}
+
+/* Pointer blob — full-size radial wash that tracks the cursor */
+.bga-pointer {
+  position: absolute;
+  top: -50%;
+  left: -50%;
+  width: 100%;
+  height: 100%;
+  background-image: radial-gradient(
+    circle at center,
+    rgba(var(--pointer-color), 0.8) 0,
+    rgba(var(--pointer-color), 0) 50%
+  );
+  background-repeat: no-repeat;
+  opacity: 0.7;
+  mix-blend-mode: var(--blending-value);
+  transform: translate(var(--mouse-x), var(--mouse-y));
+  transition: transform 0.2s ease-out;
+  pointer-events: none;
+}
+
+/* Foreground content slot */
+.bga-content {
+  position: relative;
+  z-index: 1;
+}
+
+/* ── Keyframes (identical to the Aceternity component) ─────────────────── */
+@keyframes moveHorizontal {
+  0%   { transform: translateX(-50%) translateY(-10%); }
+  50%  { transform: translateX(50%)  translateY(10%); }
+  100% { transform: translateX(-50%) translateY(-10%); }
+}
+
+@keyframes moveInCircle {
+  0%   { transform: rotate(0deg); }
+  50%  { transform: rotate(180deg); }
+  100% { transform: rotate(360deg); }
+}
+
+@keyframes moveVertical {
+  0%   { transform: translateY(-50%); }
+  50%  { transform: translateY(50%); }
+  100% { transform: translateY(-50%); }
+}
+
+/* ── Reduced motion ──────────────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  .bga-blob, .bga-pointer { animation: none; transition: none; }
+}

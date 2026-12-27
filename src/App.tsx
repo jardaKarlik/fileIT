@@ -49,9 +49,9 @@ export default function App() {
   const hideSteps = stepIdx === null;
 
   return (
-    <div id="app">
+    <div id="app" className={screen === 'home' ? 'app-dark' : ''}>
       {/* ── Top navigation ─────────────────────────────────────────────── */}
-      <nav className={`topnav ${hideSteps ? 'home-mode' : ''}`}>
+      <nav className={`topnav ${hideSteps ? 'home-mode' : ''} ${screen === 'home' ? 'darknav' : ''}`}>
         <div className="logo" onClick={() => setScreen('home')} role="button" tabIndex={0}
           onKeyDown={e => e.key === 'Enter' && setScreen('home')}
         >

@@ -435,6 +435,27 @@ pub async fn start_scan(
             .classify_with_hints(record, hints, request.ocr_enabled)
             .await;
 
+        // Signal 3: an ICO extracted from the document's own content,
+        // cross-referenced against the full CNB registry. Unlike the
+        // path-based CNB signals above, this is allowed to introduce an
+        // institution outside the curated dictionary — an ICO is an
+        // unambiguous Czech company identifier, so a match carries little
+        // of the "generic company name" noise risk that keeps the path
+        // signals confirm-only. Only fires when content/path matching
+        // above found nothing at all.
+        if cf.institution.is_none() {
+            if let Some(ico) = cf.metadata.as_ref().and_then(|m| m.ico.as_deref()) {
+                if let Some(inst) = state.cnb_registry.lookup_by_ico(ico) {
+                    info!("CNB content ICO match for {:?}: {} ({})", cf.record.name, inst.name, ico);
+                    cf.institution = Some(InstitutionMatch {
+                        canonical_name: inst.name.clone(),
+                        category: InstitutionCategory::Other,
+                        confidence: 0.85,
+                    });
+                }
+            }
+        }
+
         if let Some(ref hash) = sha {
             if let Some(first_path) = seen_hashes.get(hash) {
                 cf.is_duplicate = true;

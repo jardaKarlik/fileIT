@@ -79,6 +79,15 @@ body {
 }
 .topnav.home-mode .nav-steps { visibility: hidden; }
 
+/* ── Dark home shell (beta design) ───────────────────────────────────────── */
+#app.app-dark { background: #080014; }
+.topnav.darknav {
+  background: transparent;
+  border-bottom-color: transparent;
+}
+.topnav.darknav .logo-text { color: rgba(255, 255, 255, 0.95); }
+.topnav.darknav .nav-label { color: rgba(255, 255, 255, 0.5); }
+
 .logo { display: flex; align-items: center; gap: 10px; cursor: pointer; }
 .logo-mark {
   width: 32px; height: 32px;
